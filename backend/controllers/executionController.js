@@ -1,13 +1,18 @@
 import { executeJavaCode } from "../services/judge0.js";
+import { validateExecutionPayload } from "../services/executionValidation.js";
 import Problem from "../models/Problem.js";
 
 export async function runCode(req, res) {
   try {
-    const { code } = req.body;
-    if (!code) return res.status(400).json({ error: "No code provided" });
+    const validation = validateExecutionPayload(req.body);
+    if (validation.error) return res.status(400).json({ error: validation.error });
+    const { code, slug } = validation.value;
 
-    const problem = await Problem.findOne({ slug: req.body.slug });
+    const problem = await Problem.findOne({ slug });
     if (!problem) return res.status(404).json({ error: "Problem not found" });
+    if (!problem.sampleTestCases?.length) {
+      return res.status(422).json({ error: "Problem has no sample test cases" });
+    }
 
     const sampleInput = problem.sampleTestCases.map((tc) => tc.input).join("\n");
     const result = await executeJavaCode(code, sampleInput);
@@ -19,13 +24,17 @@ export async function runCode(req, res) {
 
 export async function submitCode(req, res) {
   try {
-    const { code, slug } = req.body;
-    if (!code) return res.status(400).json({ error: "No code provided" });
+    const validation = validateExecutionPayload(req.body);
+    if (validation.error) return res.status(400).json({ error: validation.error });
+    const { code, slug } = validation.value;
 
     const problem = await Problem.findOne({ slug });
     if (!problem) return res.status(404).json({ error: "Problem not found" });
 
     const allTestCases = [...problem.sampleTestCases, ...problem.hiddenTestCases];
+    if (allTestCases.length === 0) {
+      return res.status(422).json({ error: "Problem has no test cases" });
+    }
     const results = [];
 
     for (const tc of allTestCases) {
